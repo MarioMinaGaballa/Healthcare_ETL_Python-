@@ -6,16 +6,20 @@ from pathlib import Path
 
 # ===================== HELPERS  =====================
 
-def clean_name(raw):
-    pass
+def clean_name(raw: str) -> str:
+    return " ".join(raw.split()).title()
 
+def clean_code(raw: str) -> str:
+    return raw.strip().upper() 
 
-def clean_code(raw):
-    pass
-
-
-def parse_positive_cost(raw):
-    pass
+def parse_positive_cost(raw: str):
+    try:
+        value = float(raw)
+    except (ValueError, TypeError):
+        return None
+    if value <= 0:
+        return None
+    return value
 
 
 # ===================== EXTRACT  =====================
