@@ -57,8 +57,53 @@ def load_policies(json_path) :
 # ===================== TRANSFORM =====================
 
 def transform_claims(raw_rows, active_tiers, coverage_rates, max_limit):
-    pass
+    approved = []
+    rejected = []
+    seen = set()  
 
+    for row in raw_rows:
+        claim_id = row["claim_id"].strip()
+        clinic = row["clinic"]
+        patient_id = clean_code(row["patient_id"])
+        test_code = clean_code(row["test_code"])
+        date = row["date"].strip()
+
+        if patient_id not in active_tiers:
+            rejected.append((claim_id, clinic, "uninsured or inactive policy"))
+            continue  # skip to the next row
+
+        cost = parse_positive_cost(row["cost"])
+        if cost is None:
+            rejected.append((claim_id, clinic, "invalid or non-positive cost"))
+            continue
+
+        if cost > max_limit:
+            rejected.append((claim_id, clinic, f"exceeds max limit ({max_limit})"))
+            continue
+
+        key = (patient_id, test_code, date)
+        if key in seen:
+            rejected.append((claim_id, clinic, "duplicate claim for same test and date"))
+            continue
+        seen.add(key)
+
+        rate = coverage_rates[active_tiers[patient_id]]
+        insurer_pays = round(cost * rate, 2)
+        patient_pays = round(cost - insurer_pays, 2)
+
+        approved.append({
+            "claim_id": claim_id,
+            "clinic": clinic,
+            "patient_id": patient_id,
+            "patient_name": clean_name(row["patient_name"]),
+            "test_code": test_code,
+            "date": date,
+            "cost": cost,
+            "insurer_pays": insurer_pays,
+            "patient_pays": patient_pays,
+        })
+
+    return approved, rejected
 
 # ===================== LOAD =====================
 
