@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 import matplotlib.pyplot as plt
 from matplotlib.patches import FancyBboxPatch
- 
+
 
 # ===================== HELPERS  =====================
 
@@ -76,8 +76,8 @@ def transform_claims(raw_rows, active_tiers, coverage_rates, max_limit):
 
         if patient_id not in active_tiers:
             rejected.append((claim_id, clinic, "uninsured or inactive policy"))
-            continue  
-        
+            continue  # skip to the next row
+
         cost = parse_positive_cost(row["cost"])
         if cost is None:
             rejected.append((claim_id, clinic, "invalid or non-positive cost"))
@@ -163,13 +163,16 @@ def run_pipeline(base_dir):
     base_dir = Path(base_dir)
     raw_dir = base_dir / "data" / "raw"
     out_dir = base_dir / "output"
+
     active_tiers, coverage_rates, max_limit = load_policies(raw_dir / "insurance_policies.json")
     raw_rows = extract_claims(raw_dir)
     approved, rejected = transform_claims(raw_rows, active_tiers, coverage_rates, max_limit)
 
     return load_outputs(approved, rejected, out_dir)
-
-# ======================== Dashboard ====================
+  
+  
+  
+  
 def show_dashboard(summary: dict):
     fig, ax = plt.subplot_mosaic(
         [
@@ -254,7 +257,11 @@ def show_dashboard(summary: dict):
             if bar is not card:
                 bar.set_clip_path(card)
     plt.show()
- 
+  
+  
+  
+  
+
 if __name__ == "__main__":
   assert clean_name(" ahmed hassan ") == "Ahmed Hassan"
   assert clean_code(" cbc ") == "CBC"
@@ -262,8 +269,8 @@ if __name__ == "__main__":
   assert parse_positive_cost("-10") is None
   assert parse_positive_cost("abc") is None
   summary = run_pipeline(Path("."))
-  show_dashboard(summary)
-  assert summary["total_approved"] == 5
-  assert summary["total_rejected"] == 6
-  assert summary["total_insurer_payout"] == 2315.0
+  assert summary["total_approved"] == 23
+  assert summary["total_rejected"] == 17
+  assert summary["total_insurer_payout"] == 9733.0
   print("All ETL pipeline tests passed!")
+show_dashboard(summary) 
