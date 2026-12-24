@@ -110,16 +110,72 @@ def transform_claims(raw_rows, active_tiers, coverage_rates, max_limit):
     return approved, rejected
 
 # ===================== LOAD =====================
-
 def load_outputs(approved, rejected, out_dir):
-    pass
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
 
+    approved_fields = [
+        "claim_id",
+        "clinic",
+        "patient_id",
+        "patient_name",
+        "test_code",
+        "date",
+        "cost",
+        "insurer_pays",
+        "patient_pays",
+    ]
+    with (out_dir / "approved_claims.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=approved_fields)
+        writer.writeheader()
+        writer.writerows(approved)
 
+    with (out_dir / "rejected_claims.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["claim_id", "clinic", "reason"])
+        writer.writerows(rejected)
+
+    payout_by_clinic = {}
+    for item in approved:
+        clinic = item["clinic"]
+        payout_by_clinic[clinic] = round(
+            payout_by_clinic.get(clinic, 0.0) + item["insurer_pays"], 2
+        )
+
+    summary = {
+        "total_approved": len(approved),
+        "total_rejected": len(rejected),
+        "unique_patients_served": len({item["patient_id"] for item in approved}),
+        "unique_tests_performed": sorted({item["test_code"] for item in approved}),
+        "insurer_payout_by_clinic": dict(sorted(payout_by_clinic.items())),
+        "total_insurer_payout": round(sum(payout_by_clinic.values()), 2),
+    }
+
+    with (out_dir / "clinic_summary.json").open("w", encoding="utf-8") as f:
+        json.dump(summary, f, indent=2)
+
+    return summary
 # ===================== PIPELINE =====================
 
 def run_pipeline(base_dir):
-    pass
+    base_dir = Path(base_dir)
+    raw_dir = base_dir / "data" / "raw"
+    out_dir = base_dir / "output"
 
+    active_tiers, coverage_rates, max_limit = load_policies(raw_dir / "insurance_policies.json")
+    raw_rows = extract_claims(raw_dir)
+    approved, rejected = transform_claims(raw_rows, active_tiers, coverage_rates, max_limit)
+
+    return load_outputs(approved, rejected, out_dir)
 
 if __name__ == "__main__":
-    pass
+  assert clean_name(" ahmed hassan ") == "Ahmed Hassan"
+  assert clean_code(" cbc ") == "CBC"
+  assert parse_positive_cost("250.50") == 250.5
+  assert parse_positive_cost("-10") is None
+  assert parse_positive_cost("abc") is None
+  summary = run_pipeline(Path("."))
+  assert summary["total_approved"] == 5
+  assert summary["total_rejected"] == 6
+  assert summary["total_insurer_payout"] == 2315.0
+  print("All ETL pipeline tests passed!")
