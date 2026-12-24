@@ -2,7 +2,9 @@ import csv
 import json
 import math
 from pathlib import Path
-
+import matplotlib.pyplot as plt
+from matplotlib.patches import FancyBboxPatch
+ 
 
 # ===================== HELPERS  =====================
 
@@ -74,8 +76,8 @@ def transform_claims(raw_rows, active_tiers, coverage_rates, max_limit):
 
         if patient_id not in active_tiers:
             rejected.append((claim_id, clinic, "uninsured or inactive policy"))
-            continue  # skip to the next row
-
+            continue  
+        
         cost = parse_positive_cost(row["cost"])
         if cost is None:
             rejected.append((claim_id, clinic, "invalid or non-positive cost"))
@@ -161,13 +163,98 @@ def run_pipeline(base_dir):
     base_dir = Path(base_dir)
     raw_dir = base_dir / "data" / "raw"
     out_dir = base_dir / "output"
-
     active_tiers, coverage_rates, max_limit = load_policies(raw_dir / "insurance_policies.json")
     raw_rows = extract_claims(raw_dir)
     approved, rejected = transform_claims(raw_rows, active_tiers, coverage_rates, max_limit)
 
     return load_outputs(approved, rejected, out_dir)
 
+# ======================== Dashboard ====================
+def show_dashboard(summary: dict):
+    fig, ax = plt.subplot_mosaic(
+        [
+            ["total", "approved", "rejected", "patients"],
+            ["payout", "payout", "payout", "payout"],
+            ["status", "status", "status", "status"],
+            ["tests", "tests", "tests", "tests"],
+        ],
+        figsize=(10, 6),
+        height_ratios=[.5, .5, .5, .5],
+        layout="constrained",
+        facecolor="#EBF3F4"
+    )
+    fig.suptitle("NileCare Claims Summary", fontsize=18, fontweight="bold")
+ 
+    approved = summary["total_approved"]
+    rejected = summary["total_rejected"]
+ 
+    cards = {
+        "total": ("Total insurer payout", f"{summary['total_insurer_payout']:,.2f}"),
+        "approved": ("Approved claims", approved),
+        "rejected": ("Rejected claims", rejected),
+        "patients": ("Patients served", summary["unique_patients_served"]),
+    }
+    for name, (title, value) in cards.items():
+        ax[name].set_xticks([])
+        ax[name].set_yticks([])
+        ax[name].text(0.08, 0.7, title, color="gray")
+        ax[name].text(0.08, 0.25, value, fontsize=20, fontweight="bold")
+ 
+    payouts = dict(sorted(summary["insurer_payout_by_clinic"].items(), key=lambda item: item[1]))
+    largest = max(payouts.values(), default=0) or 1
+    box = ax["payout"]
+    for y, (clinic, amount) in enumerate(payouts.items()):
+        box.barh(y, amount, height=0.5, color="#2a78d6")
+        box.text(-0.15 * largest, y, clinic, va="center")
+        box.text(1.17 * largest, y, f"{amount:,.2f}", va="center", ha="right", fontweight="bold")
+    box.set_xlim(-0.17 * largest, 1.19 * largest)
+    box.set_ylim(-0.6, len(payouts) + 0.4) 
+    box.text(0.015, 0.82, "Insurer payout by clinic", transform=box.transAxes, va="center", fontweight="bold")
+    box.set_xticks([])
+    box.set_yticks([])
+
+    total = (approved + rejected) or 1
+    box = ax["status"]
+    box.barh(0, approved, height=0.45, color="#0ca30c")
+    box.barh(0, rejected, height=0.45, left=approved, color="#d03b3b")
+    box.set_xlim(-0.015 * total, 1.015 * total)
+    box.set_ylim(-1, 1)
+    box.text(0.015, 0.82, "Claim status", transform=box.transAxes, va="center", fontweight="bold")
+    box.text(
+        0.015, 0.14,
+        f"✓ Approved {approved} ({approved / total:.0%})    ✕ Rejected {rejected} ({rejected / total:.0%})",
+        transform=box.transAxes, va="center", color="gray",
+    )
+    box.set_xticks([])
+    box.set_yticks([])
+
+    box = ax["tests"]
+    box.text(0.015, 0.75, "Tests performed", transform=box.transAxes, va="center", fontweight="bold")
+    box.text(0.015, 0.3, "     ".join(summary["unique_tests_performed"]), transform=box.transAxes, va="center")
+    box.set_xticks([])
+    box.set_yticks([])
+    fig.get_layout_engine().set(w_pad=0.1, h_pad=0.1)
+    fig.canvas.draw() 
+    for box in ax.values():
+        size = box.get_window_extent()
+        box.patch.set_visible(False)
+        for border in box.spines.values():
+            border.set_visible(False)
+        card = FancyBboxPatch(
+            (0, 0), 1, 1,
+            boxstyle=f"round,pad=0,rounding_size={10 / size.width}",
+            mutation_aspect=size.width / size.height,
+            facecolor="#EBF3F4",
+            edgecolor="#d5dbd8",
+            transform=box.transAxes,
+            zorder=-1,
+        )
+        box.add_patch(card)
+        for bar in box.patches:
+            if bar is not card:
+                bar.set_clip_path(card)
+    plt.show()
+ 
 if __name__ == "__main__":
   assert clean_name(" ahmed hassan ") == "Ahmed Hassan"
   assert clean_code(" cbc ") == "CBC"
@@ -175,6 +262,7 @@ if __name__ == "__main__":
   assert parse_positive_cost("-10") is None
   assert parse_positive_cost("abc") is None
   summary = run_pipeline(Path("."))
+  show_dashboard(summary)
   assert summary["total_approved"] == 5
   assert summary["total_rejected"] == 6
   assert summary["total_insurer_payout"] == 2315.0
